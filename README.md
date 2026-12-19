@@ -1,5 +1,7 @@
 # Habits: offline-first habit tracker PWA
 
+**Live:** https://habit-tracker.mohsenfathipour.com
+
 ![Habits: build good habits, break bad ones](public/og-image.png)
 
 A plain HTML, CSS and JS habit tracker with no framework and no build step. A Cloudflare Worker serves it, and it can sync to D1.

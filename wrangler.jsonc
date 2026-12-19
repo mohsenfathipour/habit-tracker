@@ -3,6 +3,13 @@
 	"name": "habit-tracker",
 	"main": "src/worker.js",
 	"compatibility_date": "2025-09-01",
+	"routes": [
+		{ "pattern": "habit-tracker.mohsenfathipour.com", "custom_domain": true }
+	],
+	"vars": {
+		// Canonical address used in SEO tags, robots.txt and sitemap.xml
+		"SITE_URL": "https://habit-tracker.mohsenfathipour.com"
+	},
 	"assets": {
 		"directory": "./public",
 		"binding": "ASSETS",
