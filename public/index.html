@@ -53,7 +53,7 @@
 </head>
 <body>
   <header class="topbar">
-    <h1 id="title">Habits</h1>
+    <h1 id="title" dir="auto">Habits</h1>
     <button id="sync-indicator" class="sync" type="button" aria-label="Sync status" title="Sync status">
       <span class="sync-dot"></span><span class="sync-label"></span>
     </button>
@@ -92,11 +92,11 @@
       <div class="row">
         <label class="field emoji-field">
           <span>Icon</span>
-          <input name="emoji" maxlength="4" placeholder="✨" autocomplete="off">
+          <input name="emoji" maxlength="8" placeholder="✨" autocomplete="off">
         </label>
         <label class="field grow">
           <span>Name</span>
-          <input name="name" required maxlength="60" placeholder="e.g. Read 20 pages" autocomplete="off">
+          <input name="name" dir="auto" required maxlength="80" placeholder="e.g. Read 20 pages" autocomplete="off">
         </label>
       </div>
 
@@ -143,7 +143,7 @@
         <div class="day-tabs" id="checklist-tabs" role="tablist"></div>
         <ul class="item-editor" id="checklist-items"></ul>
         <div class="item-add">
-          <input id="checklist-new" maxlength="80" placeholder="Add an item, e.g. Bench press" autocomplete="off" enterkeyhint="done">
+          <input id="checklist-new" dir="auto" maxlength="120" placeholder="Add an item, e.g. Bench press" autocomplete="off" enterkeyhint="done">
           <button type="button" class="btn" id="checklist-add">Add</button>
         </div>
         <div class="day-presets" id="checklist-copy"></div>
@@ -210,7 +210,7 @@
       </fieldset>
       <label class="field">
         <span>Note</span>
-        <textarea name="note" rows="4" maxlength="2000" placeholder="How did it go?"></textarea>
+        <textarea name="note" dir="auto" rows="4" maxlength="2000" placeholder="How did it go?"></textarea>
       </label>
       <div class="dialog-actions">
         <button type="button" class="btn ghost" id="clear-mood">Clear mood</button>

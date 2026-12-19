@@ -380,3 +380,10 @@ form.is-edit label.edit-only { display: flex; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Persian / RTL user text: dir="auto" picks the direction from the content */
+[dir="auto"] { unicode-bidi: plaintext; }
+.habit-name[dir="auto"], .topbar h1 { text-align: start; }
+.item-list label[dir="rtl"], .item-list label:dir(rtl) { text-align: right; }
+.routine ol:dir(rtl) { padding-left: 0; padding-right: 20px; }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Tahoma, sans-serif; }

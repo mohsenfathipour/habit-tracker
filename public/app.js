@@ -96,8 +96,9 @@ function renderToday() {
   view.append(nav);
 
   const all = store.activeHabits();
-  const list = all.filter((hb) => isScheduled(hb, currentDay));
-  const off = all.filter((hb) => !isScheduled(hb, currentDay));
+  const started = (hb) => !hb.startDate || hb.startDate <= today;
+  const list = all.filter((hb) => started(hb) && isScheduled(hb, currentDay));
+  const off = all.filter((hb) => !list.includes(hb));
   if (!all.length) {
     view.append(h('div', { class: 'empty' },
       h('div', { class: 'empty-art' }, '🌱'),
@@ -138,8 +139,8 @@ function renderToday() {
         h('a', { class: 'habit-main', href: `#/habit/${encodeURIComponent(habit.id)}` },
           h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
           h('span', { class: 'habit-text' },
-            h('span', { class: 'habit-name' }, habit.name),
-            h('span', { class: 'habit-sub' }, scheduleText(habit)),
+            h('span', { class: 'habit-name', dir: 'auto' }, habit.name),
+            h('span', { class: 'habit-sub' }, started(habit) ? scheduleText(habit) : `Starts ${formatShort(habit.startDate)} · ${scheduleText(habit)}`),
           ),
         ),
       ))),
@@ -176,7 +177,7 @@ function habitRow(habit) {
     h('a', { class: 'habit-main', href: `#/habit/${encodeURIComponent(habit.id)}` },
       h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
       h('span', { class: 'habit-text' },
-        h('span', { class: 'habit-name' }, habit.name),
+        h('span', { class: 'habit-name', dir: 'auto' }, habit.name),
         h('span', { class: 'habit-sub' }, habit.reminder ? `⏰ ${habit.reminder} · ${sub}` : sub),
       ),
     ),
@@ -194,7 +195,7 @@ function habitRow(habit) {
     if (open) {
       row.classList.add('expanded');
       row.append(h('ul', { class: 'item-list' }, items.map((item) => h('li', {},
-        h('label', { class: ticked[item.id] ? 'ticked' : '' },
+        h('label', { class: ticked[item.id] ? 'ticked' : '', dir: 'auto' },
           h('input', {
             type: 'checkbox', checked: !!ticked[item.id],
             onchange: () => toggleItem(habit, currentDay, item.id),
@@ -280,7 +281,7 @@ function renderStats() {
     grid.append(h('a', { class: 'stat-card', href: `#/habit/${encodeURIComponent(habit.id)}`, style: `--c:${habit.color}` },
       h('div', { class: 'stat-card-head' },
         h('span', { class: 'habit-icon small' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
-        h('span', { class: 'habit-name' }, habit.name),
+        h('span', { class: 'habit-name', dir: 'auto' }, habit.name),
       ),
       h('div', { class: 'stat-row' },
         statTile(s.current, habit.type === 'avoid' ? 'clean streak' : 'streak'),
@@ -344,7 +345,7 @@ function renderHabit(id) {
       h('a', { class: 'icon-btn', href: '#/stats', 'aria-label': 'Back' }, '‹'),
       h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
       h('div', { class: 'grow' },
-        h('div', { class: 'habit-name big' }, habit.name),
+        h('div', { class: 'habit-name big', dir: 'auto' }, habit.name),
         h('div', { class: 'muted' }, `${typeLabel.trim()} · ${scheduleText(habit)}${timeLabel} · since ${formatShort(s.start)}${habit.archived ? ' · archived' : ''}`),
       ),
       h('button', { class: 'btn ghost', onclick: () => openHabitDialog(habit) }, 'Edit'),
@@ -373,7 +374,7 @@ function routine(habit) {
     h('h3', {}, 'Routine'),
     h('div', { class: 'routine' }, blocks.map(([label, items]) => h('div', { class: 'routine-day' },
       h('strong', {}, label),
-      items.length ? h('ol', {}, items.map((i) => h('li', {}, i.text))) : h('p', { class: 'muted' }, 'No items'),
+      items.length ? h('ol', { dir: 'auto' }, items.map((i) => h('li', {}, i.text))) : h('p', { class: 'muted' }, 'No items'),
     ))),
   );
 }
@@ -392,7 +393,7 @@ function notesList(habit) {
     h('li', {},
       h('button', { class: 'note-item', onclick: () => openNoteDialog(habit, e.date) },
         h('span', { class: 'note-date' }, formatShort(e.date), e.mood ? ` ${MOODS[e.mood]}` : ''),
-        e.note ? h('span', { class: 'note-text' }, e.note) : null,
+        e.note ? h('span', { class: 'note-text', dir: 'auto' }, e.note) : null,
       ),
     ),
   ));
@@ -451,8 +452,8 @@ function renderSettings() {
     notificationsCard(),
     archived.length ? h('section', { class: 'card' },
       h('h2', {}, 'Archived habits'),
-      h('ul', { class: 'plain-list' }, archived.map((x) => h('li', {},
-        h('span', {}, `${x.emoji || ''} ${x.name}`.trim()),
+      h('ul', { class: 'plain-list', id: 'archived-list' }, archived.map((x) => h('li', {},
+        h('span', { dir: 'auto' }, `${x.emoji || ''} ${x.name}`.trim()),
         h('button', { class: 'btn ghost', onclick: () => store.saveHabit({ id: x.id, archived: false }) }, 'Restore'),
       ))),
     ) : null,
@@ -472,7 +473,7 @@ function notificationsCard() {
     h('p', { class: 'muted' }, 'Get a notification at a habit\'s reminder time on the days it\'s scheduled, unless it\'s already done. Set the time when editing a habit.'),
     withReminders.length
       ? h('ul', { class: 'plain-list' }, withReminders.map((x) => h('li', {},
-        h('span', {}, `${x.emoji || ''} ${x.name}`.trim()), h('span', { class: 'muted' }, `${x.reminder} · ${scheduleText(x)}`))))
+        h('span', { dir: 'auto' }, `${x.emoji || ''} ${x.name}`.trim()), h('span', { class: 'muted' }, `${x.reminder} · ${scheduleText(x)}`))))
       : h('p', { class: 'hint' }, 'No habits have a reminder time yet.'),
     actions, status);
 
@@ -579,7 +580,7 @@ function renderChecklistEditor() {
 
   $('#checklist-items').replaceChildren(...list.map((item, idx) => h('li', {},
     h('span', { class: 'item-num' }, `${idx + 1}.`),
-    h('input', { value: item.text, maxlength: '80', 'aria-label': `Item ${idx + 1}`, oninput: (e) => { item.text = e.target.value; } }),
+    h('input', { value: item.text, maxlength: '120', dir: 'auto', 'aria-label': `Item ${idx + 1}`, oninput: (e) => { item.text = e.target.value; } }),
     h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: idx === 0,
       onclick: () => { list.splice(idx - 1, 0, list.splice(idx, 1)[0]); renderChecklistEditor(); } }, '↑'),
     h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${item.text}`,
@@ -650,7 +651,7 @@ function openHabitDialog(habit = null) {
   f.unit.value = habit?.unit || '';
   f.step.value = habit?.step ?? 1;
   f.startDate.value = habit?.startDate || todayKey();
-  f.startDate.max = todayKey();
+  f.startDate.removeAttribute('max'); // a future start date is allowed (habit appears from that day)
   f.archived.checked = !!habit?.archived;
   const color = habit?.color || COLORS[store.activeHabits({ includeArchived: true }).length % COLORS.length];
   f.color.value = color;
@@ -780,7 +781,7 @@ async function boot() {
   // Re-render on data change, but don't clobber the settings form while typing.
   store.onChange(() => {
     if (!location.hash.startsWith('#/settings')) route();
-    else if (store.activeHabits({ includeArchived: true }).some((x) => x.archived) !== !!$('.plain-list')) route();
+    else if (store.activeHabits({ includeArchived: true }).some((x) => x.archived) !== !!$('#archived-list')) route();
   });
 
   syncer.onStatus(updateSyncIndicator);
