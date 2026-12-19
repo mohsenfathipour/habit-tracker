@@ -234,7 +234,15 @@ main { max-width: 640px; margin: 0 auto; padding: 4px 16px 24px; }
 .item-list label { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; cursor: pointer; }
 .item-list label:hover { background: var(--surface-2); }
 .item-list input { width: 20px; height: 20px; flex: none; accent-color: var(--c); margin: 0; }
-.item-list label.ticked span { color: var(--muted); text-decoration: line-through; }
+.item-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.item-title { font-weight: 500; }
+.item-desc { display: block; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
+.item-list label { align-items: flex-start; }
+.item-list label input { margin-top: 2px; }
+.item-list label.ticked .item-title { color: var(--muted); text-decoration: line-through; }
+.item-list label.ticked .item-desc { opacity: 0.7; }
+.routine-day li { margin-bottom: 4px; }
+.routine-day .item-desc { font-size: 0.78rem; }
 
 /* Detail: routine */
 .routine { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
@@ -253,8 +261,12 @@ form.is-checklist .checklist-only { display: flex; }
 .item-editor li { display: flex; align-items: center; gap: 6px; }
 .item-editor .item-num { width: 22px; flex: none; text-align: right; color: var(--muted); font-size: 0.85rem; }
 .item-editor input { flex: 1; min-width: 0; }
-.item-add { display: flex; gap: 8px; }
-.item-add input { flex: 1; min-width: 0; }
+.item-add { display: flex; gap: 8px; align-items: flex-start; }
+.item-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.item-fields input { width: 100%; }
+.field .item-fields input.desc { min-height: 36px; padding: 6px 12px; font-size: 0.85rem; color: var(--muted); }
+.item-editor li { align-items: flex-start; }
+.item-editor .item-num { margin-top: 12px; }
 .icon-btn.small { width: 34px; height: 34px; font-size: 0.95rem; box-shadow: none; background: var(--surface-2); }
 .check.small { margin-bottom: 8px; font-size: 0.9rem; }
 .segmented.small span { font-size: 0.8rem; padding: 8px 4px; }

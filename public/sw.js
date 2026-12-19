@@ -1,5 +1,5 @@
 // Bump VERSION when you deploy to force clients to refresh the app shell.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `habits-${VERSION}`;
 const SHELL = [
   '/',

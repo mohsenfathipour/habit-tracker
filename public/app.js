@@ -200,7 +200,10 @@ function habitRow(habit) {
             type: 'checkbox', checked: !!ticked[item.id],
             onchange: () => toggleItem(habit, currentDay, item.id),
           }),
-          h('span', {}, item.text),
+          h('span', { class: 'item-text' },
+            h('span', { class: 'item-title' }, item.text),
+            item.desc ? h('span', { class: 'item-desc' }, item.desc) : null,
+          ),
         ),
       ))));
     }
@@ -374,7 +377,7 @@ function routine(habit) {
     h('h3', {}, 'Routine'),
     h('div', { class: 'routine' }, blocks.map(([label, items]) => h('div', { class: 'routine-day' },
       h('strong', {}, label),
-      items.length ? h('ol', { dir: 'auto' }, items.map((i) => h('li', {}, i.text))) : h('p', { class: 'muted' }, 'No items'),
+      items.length ? h('ol', { dir: 'auto' }, items.map((i) => h('li', {}, i.text, i.desc ? h('span', { class: 'item-desc' }, i.desc) : null))) : h('p', { class: 'muted' }, 'No items'),
     ))),
   );
 }
@@ -616,7 +619,11 @@ function renderChecklistEditor() {
 
   $('#checklist-items').replaceChildren(...list.map((item, idx) => h('li', {},
     h('span', { class: 'item-num' }, `${idx + 1}.`),
-    h('input', { value: item.text, maxlength: '120', dir: 'auto', 'aria-label': `Item ${idx + 1}`, oninput: (e) => { item.text = e.target.value; } }),
+    h('div', { class: 'item-fields' },
+      h('input', { value: item.text, maxlength: '120', dir: 'auto', 'aria-label': `Item ${idx + 1} title`, oninput: (e) => { item.text = e.target.value; } }),
+      h('input', { class: 'desc', value: item.desc || '', maxlength: '300', dir: 'auto', placeholder: 'Description (optional)',
+        'aria-label': `Item ${idx + 1} description`, oninput: (e) => { item.desc = e.target.value; } }),
+    ),
     h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: idx === 0,
       onclick: () => { list.splice(idx - 1, 0, list.splice(idx, 1)[0]); renderChecklistEditor(); } }, '↑'),
     h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${item.text}`,
@@ -636,18 +643,23 @@ function renderChecklistEditor() {
 
 function addChecklistItem() {
   const input = $('#checklist-new');
+  const descInput = $('#checklist-new-desc');
   const text = input.value.trim();
-  if (!text) return;
-  (draft.lists[activeList] ||= []).push({ id: shortId(), text });
+  if (!text) { input.focus(); return; }
+  const desc = descInput.value.trim();
+  (draft.lists[activeList] ||= []).push(desc ? { id: shortId(), text, desc } : { id: shortId(), text });
   input.value = '';
+  descInput.value = '';
   renderChecklistEditor();
   input.focus();
 }
 
 $('#checklist-add').addEventListener('click', addChecklistItem);
-$('#checklist-new').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); addChecklistItem(); }
-});
+for (const id of ['#checklist-new', '#checklist-new-desc']) {
+  $(id).addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addChecklistItem(); }
+  });
+}
 $('#checklist-perday').addEventListener('change', (e) => {
   if (e.target.checked) {
     // Start each day from the shared list so nothing is lost.
@@ -698,6 +710,7 @@ function openHabitDialog(habit = null) {
   $('#checklist-perday').checked = draft.mode === 'perDay';
   activeList = 'all';
   $('#checklist-new').value = '';
+  $('#checklist-new-desc').value = '';
   setDays(isEveryDay(habit || {}) ? WEEK : habit.days);
   syncTypeFields();
   habitDialog.showModal();
@@ -726,7 +739,12 @@ habitForm.addEventListener('submit', async (e) => {
   }
   let checklist = null;
   if (type === 'checklist') {
-    const clean = (items) => (items || []).map((i) => ({ id: i.id, text: i.text.trim() })).filter((i) => i.text);
+    const clean = (items) => (items || [])
+      .map((i) => {
+        const desc = (i.desc || '').trim();
+        return desc ? { id: i.id, text: i.text.trim(), desc } : { id: i.id, text: i.text.trim() };
+      })
+      .filter((i) => i.text);
     checklist = draft.mode === 'perDay'
       ? { mode: 'perDay', lists: Object.fromEntries(days.map((d) => [String(d), clean(draft.lists[String(d)])])) }
       : { mode: 'same', lists: { all: clean(draft.lists.all) } };
