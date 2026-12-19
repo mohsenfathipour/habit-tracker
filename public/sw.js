@@ -1,5 +1,5 @@
 // Bump VERSION when you deploy to force clients to refresh the app shell.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = `habits-${VERSION}`;
 const SHELL = [
   '/',
@@ -12,6 +12,8 @@ const SHELL = [
   '/notify.js',
   '/manifest.webmanifest',
   '/icons/icon.svg',
+  '/fonts/inter-latin-var.woff2',
+  '/fonts/vazirmatn-arabic-var.woff2',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
