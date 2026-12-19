@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as syncer from './sync.js';
-import { computeStats, isDone, level, startOf, isScheduled, isEveryDay } from './stats.js';
+import * as notify from './notify.js';
+import { computeStats, isDone, level, startOf, isScheduled, isEveryDay, itemsFor } from './stats.js';
 import { todayKey, addDays, formatDay, formatShort, weekday } from './dates.js';
 
 const COLORS = ['#5b5bd6', '#0ea5e9', '#10b981', '#84cc16', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#64748b'];
@@ -8,8 +9,11 @@ const MOODS = ['', '😞', '😕', '😐', '🙂', '😄'];
 const TYPE_HINTS = {
   check: 'Mark it done once a day.',
   count: 'Reach a daily number, like 8 glasses of water.',
+  checklist: 'Tick off a list of items. Done when every item is ticked.',
   avoid: 'Every day counts as clean unless you log a slip.',
 };
+const SECTIONS = [['morning', '🌅 Morning'], ['afternoon', '☀️ Afternoon'], ['evening', '🌙 Evening'], ['anytime', 'Anytime']];
+const expanded = new Map(); // `${habitId}|${date}` -> bool (checklist panels opened/closed by the user)
 
 // Week shown Monday-first; values are JS weekday numbers (0 = Sunday).
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -110,9 +114,15 @@ function renderToday() {
       h('div', { class: 'bar' }, h('div', { style: `width:${(doneCount / list.length) * 100}%` })),
       h('span', { class: 'muted' }, `${doneCount} of ${list.length} on track`),
     ));
-    const ul = h('ul', { class: 'habit-list' });
-    for (const habit of list) ul.append(habitRow(habit));
-    view.append(ul);
+    const byTime = (a, b) => (a.reminder || '99:99').localeCompare(b.reminder || '99:99');
+    const groups = SECTIONS
+      .map(([key, label]) => [key, label, list.filter((hb) => (hb.timeOfDay || 'anytime') === key).sort(byTime)])
+      .filter(([, , items]) => items.length);
+    const showHeaders = groups.length > 1 || groups[0][0] !== 'anytime';
+    for (const [, label, items] of groups) {
+      if (showHeaders) view.append(h('h3', { class: 'section-title' }, label));
+      view.append(h('ul', { class: 'habit-list' }, items.map(habitRow)));
+    }
   } else {
     view.append(h('div', { class: 'empty' },
       h('div', { class: 'empty-art' }, '😌'),
@@ -135,6 +145,7 @@ function renderToday() {
       ))),
     ));
   }
+  view.append(h('div', { class: 'fab-space' }));
   view.append(h('button', { class: 'fab', 'aria-label': 'Add habit', onclick: () => openHabitDialog() }, '+'));
 }
 
@@ -145,8 +156,14 @@ function habitRow(habit) {
   const beforeStart = currentDay < habit.startDate && habit.type === 'avoid';
 
   let sub;
+  const items = habit.type === 'checklist' ? itemsFor(habit, currentDay) : [];
+  const ticked = entry?.items || {};
+  const tickedCount = items.filter((i) => ticked[i.id]).length;
+
   if (habit.type === 'count') {
     sub = `${fmtNum(entry?.value || 0)} / ${fmtNum(habit.target)} ${habit.unit || ''}`.trim();
+  } else if (habit.type === 'checklist' && items.length) {
+    sub = `${tickedCount} / ${items.length} done${s.current ? ` · 🔥 ${s.current}` : ''}`;
   } else if (habit.type === 'avoid') {
     sub = s.current ? `${plural(s.current, 'day')} clean` : 'Fresh start';
   } else {
@@ -160,7 +177,7 @@ function habitRow(habit) {
       h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
       h('span', { class: 'habit-text' },
         h('span', { class: 'habit-name' }, habit.name),
-        h('span', { class: 'habit-sub' }, sub),
+        h('span', { class: 'habit-sub' }, habit.reminder ? `⏰ ${habit.reminder} · ${sub}` : sub),
       ),
     ),
     h('button', {
@@ -168,8 +185,26 @@ function habitRow(habit) {
       title: hasNote ? (entry.note || 'Mood logged') : 'Add note',
       onclick: () => openNoteDialog(habit, currentDay),
     }, entry?.mood ? MOODS[entry.mood] : '✎'),
-    control(habit, entry, done, beforeStart),
+    control(habit, entry, done, beforeStart, items, tickedCount),
   );
+
+  if (habit.type === 'checklist' && items.length) {
+    const key = `${habit.id}|${currentDay}`;
+    const open = expanded.has(key) ? expanded.get(key) : !done;
+    if (open) {
+      row.classList.add('expanded');
+      row.append(h('ul', { class: 'item-list' }, items.map((item) => h('li', {},
+        h('label', { class: ticked[item.id] ? 'ticked' : '' },
+          h('input', {
+            type: 'checkbox', checked: !!ticked[item.id],
+            onchange: () => toggleItem(habit, currentDay, item.id),
+          }),
+          h('span', {}, item.text),
+        ),
+      ))));
+    }
+    row.append(h('div', { class: 'row-progress', style: `width:${(tickedCount / items.length) * 100}%` }));
+  }
 
   if (habit.type === 'count') {
     const ratio = Math.min(1, (entry?.value || 0) / (habit.target || 1));
@@ -178,7 +213,28 @@ function habitRow(habit) {
   return row;
 }
 
-function control(habit, entry, done, beforeStart) {
+async function toggleItem(habit, date, itemId) {
+  const items = itemsFor(habit, date);
+  const prev = store.getEntry(habit.id, date)?.items || {};
+  const next = {};
+  for (const i of items) if (i.id === itemId ? !prev[i.id] : prev[i.id]) next[i.id] = true;
+  const value = Object.keys(next).length;
+  // Collapse automatically when the list is completed.
+  if (value === items.length) expanded.delete(`${habit.id}|${date}`);
+  await store.setEntry(habit.id, date, { items: next, value, total: items.length });
+}
+
+function control(habit, entry, done, beforeStart, items = [], tickedCount = 0) {
+  if (habit.type === 'checklist' && items.length) {
+    const key = `${habit.id}|${currentDay}`;
+    const open = expanded.has(key) ? expanded.get(key) : !done;
+    return h('button', {
+      class: `progress-btn ${done ? 'checked' : ''}`, 'aria-expanded': String(open),
+      'aria-label': `${habit.name}: ${tickedCount} of ${items.length} done. ${open ? 'Hide' : 'Show'} items`,
+      onclick: () => { expanded.set(key, !open); route(); },
+      style: `--p:${(tickedCount / items.length) * 100}%`,
+    }, done ? h('span', { class: 'tick', 'aria-hidden': 'true' }) : h('span', {}, `${tickedCount}/${items.length}`));
+  }
   if (habit.type === 'count') {
     const value = entry?.value || 0;
     const step = habit.step || 1;
@@ -261,6 +317,7 @@ function heatmap(habit, weeks) {
         const l = level(habit, e);
         cls += ` l${l >= 1 ? 4 : Math.ceil(l * 3)}`;
         if (habit.type === 'count') title += ` · ${fmtNum(e?.value || 0)} ${habit.unit || ''}`;
+        else if (habit.type === 'checklist') title += ` · ${e?.value || 0}/${e?.total ?? itemsFor(habit, k).length} items`;
         else title += l ? ' · done' : '';
       }
       if (e?.note) title += ` · “${e.note.slice(0, 60)}”`;
@@ -279,7 +336,8 @@ function renderHabit(id) {
   }
   setTitle(habit.name);
   const s = computeStats(habit);
-  const typeLabel = { check: isEveryDay(habit) ? 'Daily habit' : 'Habit', count: `Goal: ${fmtNum(habit.target)} ${habit.unit || ''} a day`, avoid: 'Habit to avoid' }[habit.type];
+  const typeLabel = { check: isEveryDay(habit) ? 'Daily habit' : 'Habit', count: `Goal: ${fmtNum(habit.target)} ${habit.unit || ''} a day`, checklist: 'Checklist', avoid: 'Habit to avoid' }[habit.type] || 'Habit';
+  const timeLabel = habit.reminder ? ` · ⏰ ${habit.reminder}` : '';
 
   view.append(h('section', { class: 'detail', style: `--c:${habit.color}` },
     h('div', { class: 'detail-head' },
@@ -287,7 +345,7 @@ function renderHabit(id) {
       h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
       h('div', { class: 'grow' },
         h('div', { class: 'habit-name big' }, habit.name),
-        h('div', { class: 'muted' }, `${typeLabel.trim()} · ${scheduleText(habit)} · since ${formatShort(s.start)}${habit.archived ? ' · archived' : ''}`),
+        h('div', { class: 'muted' }, `${typeLabel.trim()} · ${scheduleText(habit)}${timeLabel} · since ${formatShort(s.start)}${habit.archived ? ' · archived' : ''}`),
       ),
       h('button', { class: 'btn ghost', onclick: () => openHabitDialog(habit) }, 'Edit'),
     ),
@@ -297,12 +355,27 @@ function renderHabit(id) {
       statTile(pct(s.rate30), 'last 30 days'),
       statTile(pct(s.rateAll), 'all time'),
     ),
+    habit.type === 'checklist' ? routine(habit) : null,
     h('h3', {}, 'Last 6 months'),
     h('div', { class: 'heatmap-wrap' }, heatmap(habit, 26)),
     legend(habit),
     h('h3', {}, 'Notes'),
     notesList(habit),
   ));
+}
+
+function routine(habit) {
+  const c = habit.checklist || {};
+  const blocks = c.mode === 'perDay'
+    ? WEEK.filter((d) => isEveryDay(habit) || habit.days.includes(d)).map((d) => [dayName(d, 'long'), c.lists?.[String(d)] || []])
+    : [['Every session', c.lists?.all || []]];
+  return h('div', {},
+    h('h3', {}, 'Routine'),
+    h('div', { class: 'routine' }, blocks.map(([label, items]) => h('div', { class: 'routine-day' },
+      h('strong', {}, label),
+      items.length ? h('ol', {}, items.map((i) => h('li', {}, i.text))) : h('p', { class: 'muted' }, 'No items'),
+    ))),
+  );
 }
 
 function legend(habit) {
@@ -375,6 +448,7 @@ function renderSettings() {
       msg,
       h('p', { class: 'hint', id: 'sync-detail' }, syncDetail()),
     ),
+    notificationsCard(),
     archived.length ? h('section', { class: 'card' },
       h('h2', {}, 'Archived habits'),
       h('ul', { class: 'plain-list' }, archived.map((x) => h('li', {},
@@ -387,6 +461,59 @@ function renderSettings() {
       h('p', { class: 'muted' }, 'Add this app to your home screen to use it like a native app, even offline. On iPhone: Share → Add to Home Screen. On Android/desktop Chrome: the install icon in the address bar or menu.'),
     ),
   ].filter(Boolean));
+}
+
+function notificationsCard() {
+  const status = h('p', { class: 'hint', 'aria-live': 'polite' });
+  const actions = h('div', { class: 'dialog-actions' });
+  const withReminders = store.activeHabits().filter((x) => x.reminder).sort((a, b) => a.reminder.localeCompare(b.reminder));
+  const card = h('section', { class: 'card' },
+    h('h2', {}, 'Reminders'),
+    h('p', { class: 'muted' }, 'Get a notification at a habit\'s reminder time on the days it\'s scheduled, unless it\'s already done. Set the time when editing a habit.'),
+    withReminders.length
+      ? h('ul', { class: 'plain-list' }, withReminders.map((x) => h('li', {},
+        h('span', {}, `${x.emoji || ''} ${x.name}`.trim()), h('span', { class: 'muted' }, `${x.reminder} · ${scheduleText(x)}`))))
+      : h('p', { class: 'hint' }, 'No habits have a reminder time yet.'),
+    actions, status);
+
+  const run = (fn, okMsg) => async () => {
+    status.textContent = 'Working…';
+    try { await fn(); status.textContent = okMsg; } catch (err) { status.textContent = err.message; }
+    refresh(false);
+  };
+
+  async function refresh(clear = true) {
+    if (clear) status.textContent = '';
+    if (!notify.supported()) {
+      actions.replaceChildren();
+      status.textContent = /iPhone|iPad/.test(navigator.userAgent)
+        ? 'On iPhone/iPad, add this app to your Home Screen (Share → Add to Home Screen) and open it from there to enable notifications.'
+        : 'This browser does not support notifications.';
+      return;
+    }
+    if (!syncer.getToken()) {
+      actions.replaceChildren();
+      status.textContent = 'Turn on Cloud sync above first: reminders are sent by the server.';
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      actions.replaceChildren();
+      status.textContent = 'Notifications are blocked for this site. Allow them in your browser or system settings.';
+      return;
+    }
+    const sub = await notify.currentSubscription().catch(() => null);
+    actions.replaceChildren(...(sub ? [
+      h('span', { class: 'muted' }, '✅ On for this device'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: run(notify.test, 'Test sent. It should arrive in a few seconds.') }, 'Send test'),
+      h('button', { class: 'btn ghost', onclick: run(notify.disable, 'Notifications turned off on this device.') }, 'Turn off'),
+    ] : [
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn primary', onclick: run(notify.enable, 'Notifications are on for this device.') }, 'Turn on notifications'),
+    ]));
+  }
+  refresh();
+  return card;
 }
 
 function syncDetail() {
@@ -427,7 +554,74 @@ const checkedDays = () => [...habitForm.querySelectorAll('input[name=days]:check
 function setDays(days) {
   habitForm.querySelectorAll('input[name=days]').forEach((i) => { i.checked = days.includes(Number(i.value)); });
   syncDaysHint();
+  if (habitForm.elements.type.value === 'checklist') renderChecklistEditor();
 }
+
+// ----- Checklist editor (state lives here while the dialog is open)
+let draft = { mode: 'same', lists: { all: [] } };
+let activeList = 'all';
+const shortId = () => Math.random().toString(36).slice(2, 9);
+const cloneItems = (items) => (items || []).map((i) => ({ ...i }));
+
+function renderChecklistEditor() {
+  const perDay = $('#checklist-perday').checked;
+  const days = WEEK.filter((d) => checkedDays().includes(d));
+  draft.mode = perDay ? 'perDay' : 'same';
+  if (!perDay) activeList = 'all';
+  else if (!days.map(String).includes(activeList)) activeList = String(days[0] ?? 1);
+  const list = (draft.lists[activeList] ||= []);
+
+  $('#checklist-tabs').replaceChildren(...(perDay ? days.map((d) => h('button', {
+    type: 'button', role: 'tab', class: `chip ${String(d) === activeList ? 'active' : ''}`,
+    'aria-selected': String(String(d) === activeList),
+    onclick: () => { activeList = String(d); renderChecklistEditor(); },
+  }, `${dayName(d)} · ${(draft.lists[String(d)] || []).length}`)) : []));
+
+  $('#checklist-items').replaceChildren(...list.map((item, idx) => h('li', {},
+    h('span', { class: 'item-num' }, `${idx + 1}.`),
+    h('input', { value: item.text, maxlength: '80', 'aria-label': `Item ${idx + 1}`, oninput: (e) => { item.text = e.target.value; } }),
+    h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: idx === 0,
+      onclick: () => { list.splice(idx - 1, 0, list.splice(idx, 1)[0]); renderChecklistEditor(); } }, '↑'),
+    h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${item.text}`,
+      onclick: () => { list.splice(idx, 1); renderChecklistEditor(); } }, '✕'),
+  )));
+
+  const sources = perDay ? days.filter((d) => String(d) !== activeList && (draft.lists[String(d)] || []).length) : [];
+  $('#checklist-copy').replaceChildren(...sources.map((d) => h('button', {
+    type: 'button', class: 'chip',
+    onclick: () => { draft.lists[activeList] = cloneItems(draft.lists[String(d)]).map((i) => ({ ...i, id: shortId() })); renderChecklistEditor(); },
+  }, `Copy ${dayName(d)}`)));
+
+  $('#checklist-hint').textContent = perDay
+    ? `${dayName(Number(activeList), 'long')}: ${plural(list.length, 'item')}. Pick a day above to edit its list.`
+    : `${plural(list.length, 'item')} on every scheduled day.`;
+}
+
+function addChecklistItem() {
+  const input = $('#checklist-new');
+  const text = input.value.trim();
+  if (!text) return;
+  (draft.lists[activeList] ||= []).push({ id: shortId(), text });
+  input.value = '';
+  renderChecklistEditor();
+  input.focus();
+}
+
+$('#checklist-add').addEventListener('click', addChecklistItem);
+$('#checklist-new').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addChecklistItem(); }
+});
+$('#checklist-perday').addEventListener('change', (e) => {
+  if (e.target.checked) {
+    // Start each day from the shared list so nothing is lost.
+    for (const d of checkedDays()) if (!(draft.lists[String(d)] || []).length) draft.lists[String(d)] = cloneItems(draft.lists.all);
+  } else if (!(draft.lists.all || []).length) {
+    const first = checkedDays().map(String).find((d) => (draft.lists[d] || []).length);
+    if (first) draft.lists.all = cloneItems(draft.lists[first]);
+  }
+  renderChecklistEditor();
+});
+$('#clear-reminder').addEventListener('click', () => { habitForm.elements.reminder.value = ''; });
 
 function syncDaysHint() {
   const days = checkedDays();
@@ -437,6 +631,8 @@ function syncDaysHint() {
 function syncTypeFields() {
   const type = habitForm.elements.type.value;
   habitForm.classList.toggle('is-count', type === 'count');
+  habitForm.classList.toggle('is-checklist', type === 'checklist');
+  if (type === 'checklist') renderChecklistEditor();
   $('#type-hint').textContent = TYPE_HINTS[type];
   habitForm.elements.target.required = type === 'count';
 }
@@ -458,6 +654,13 @@ function openHabitDialog(habit = null) {
   f.archived.checked = !!habit?.archived;
   const color = habit?.color || COLORS[store.activeHabits({ includeArchived: true }).length % COLORS.length];
   f.color.value = color;
+  f.timeOfDay.value = habit?.timeOfDay || 'anytime';
+  f.reminder.value = habit?.reminder || '';
+  draft = habit?.checklist ? JSON.parse(JSON.stringify(habit.checklist)) : { mode: 'same', lists: { all: [] } };
+  draft.lists ||= {};
+  $('#checklist-perday').checked = draft.mode === 'perDay';
+  activeList = 'all';
+  $('#checklist-new').value = '';
   setDays(isEveryDay(habit || {}) ? WEEK : habit.days);
   syncTypeFields();
   habitDialog.showModal();
@@ -484,6 +687,18 @@ habitForm.addEventListener('submit', async (e) => {
     habitForm.querySelector('input[name=days]').focus();
     return;
   }
+  let checklist = null;
+  if (type === 'checklist') {
+    const clean = (items) => (items || []).map((i) => ({ id: i.id, text: i.text.trim() })).filter((i) => i.text);
+    checklist = draft.mode === 'perDay'
+      ? { mode: 'perDay', lists: Object.fromEntries(days.map((d) => [String(d), clean(draft.lists[String(d)])])) }
+      : { mode: 'same', lists: { all: clean(draft.lists.all) } };
+    if (!Object.values(checklist.lists).some((l) => l.length)) {
+      $('#checklist-hint').textContent = 'Add at least one item.';
+      $('#checklist-new').focus();
+      return;
+    }
+  }
   const data = {
     id: editingId || store.uid(),
     name,
@@ -493,6 +708,9 @@ habitForm.addEventListener('submit', async (e) => {
     unit: type === 'count' ? f.unit.value.trim() : '',
     step: type === 'count' ? Math.max(0.01, Number(f.step.value) || 1) : null,
     days: days.length === 7 ? null : days,
+    checklist,
+    timeOfDay: f.timeOfDay.value || 'anytime',
+    reminder: f.reminder.value || null,
     color: f.color.value || COLORS[0],
     startDate: f.startDate.value || todayKey(),
     archived: editingId ? f.archived.checked : false,
@@ -544,7 +762,10 @@ $('#clear-mood').addEventListener('click', () => {
 
 document.querySelectorAll('dialog').forEach((d) => {
   d.addEventListener('click', (e) => {
-    if (e.target === d || e.target.closest('[data-close]')) d.close();
+    if (e.target.closest('[data-close]')) return d.close();
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
   });
 });
 
@@ -554,7 +775,7 @@ async function boot() {
   buildDaypicker();
   await store.load();
   route();
-  window.addEventListener('hashchange', () => { view.focus({ preventScroll: true }); window.scrollTo(0, 0); route(); });
+  window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); view.focus({ preventScroll: true }); window.scrollTo(0, 0); route(); });
 
   // Re-render on data change, but don't clobber the settings form while typing.
   store.onChange(() => {
@@ -566,6 +787,7 @@ async function boot() {
   updateSyncIndicator(syncer.status);
   $('#sync-indicator').addEventListener('click', () => { location.hash = '#/settings'; });
   syncer.startAutoSync();
+  notify.refresh();
 
   // Roll over to a new day if the app stays open past midnight.
   let lastToday = todayKey();

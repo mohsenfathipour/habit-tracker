@@ -6,6 +6,10 @@
 	"routes": [
 		{ "pattern": "habit-tracker.mohsenfathipour.com", "custom_domain": true }
 	],
+	"triggers": {
+		// Habit reminders: checked every minute
+		"crons": ["* * * * *"]
+	},
 	"vars": {
 		// Canonical address used in SEO tags, robots.txt and sitemap.xml
 		"SITE_URL": "https://habit-tracker.mohsenfathipour.com"
@@ -23,5 +27,6 @@
 			"database_id": "0ee2e8c7-83a6-4dd2-a0e1-48e2a8e25b9c"
 		}
 	]
-	// SYNC_TOKEN is a secret: npx wrangler secret put SYNC_TOKEN
+	// Secrets: SYNC_TOKEN (npx wrangler secret put SYNC_TOKEN)
+	//          VAPID_PRIVATE_JWK (node scripts/make-vapid.mjs | npx wrangler secret put VAPID_PRIVATE_JWK)
 }

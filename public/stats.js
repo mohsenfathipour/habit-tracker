@@ -5,10 +5,19 @@ import { todayKey, addDays, weekday } from './dates.js';
 export const isEveryDay = (habit) => !Array.isArray(habit.days) || habit.days.length === 0 || habit.days.length === 7;
 export const isScheduled = (habit, k) => isEveryDay(habit) || habit.days.includes(weekday(k));
 
-// A day "counts" when: check -> done; count -> value >= target; avoid -> no slip logged.
+// Checklist items for a given day: habit.checklist = { mode: 'same' | 'perDay', lists: { all: [...], '1': [...] } }
+export function itemsFor(habit, dateKey) {
+  const c = habit.checklist;
+  if (!c || !c.lists) return [];
+  return (c.mode === 'perDay' ? c.lists[String(weekday(dateKey))] : c.lists.all) || [];
+}
+
+// A day "counts" when: check -> done; count -> value >= target; avoid -> no slip logged;
+// checklist -> every item ticked (entry.total is the list size snapshotted that day).
 export function isDone(habit, entry) {
   if (habit.type === 'avoid') return !(entry && entry.value > 0);
   if (habit.type === 'count') return !!entry && entry.value >= (habit.target || 1);
+  if (habit.type === 'checklist') return !!entry && (entry.total ? entry.value >= entry.total : entry.value > 0);
   return !!entry && entry.value > 0;
 }
 
@@ -18,6 +27,7 @@ export function level(habit, entry) {
     const v = entry ? entry.value : 0;
     return Math.max(0, Math.min(1, v / (habit.target || 1)));
   }
+  if (habit.type === 'checklist' && entry?.total) return Math.max(0, Math.min(1, entry.value / entry.total));
   return isDone(habit, entry) ? 1 : 0;
 }
 

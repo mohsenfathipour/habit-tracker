@@ -105,6 +105,7 @@
         <div class="segmented">
           <label><input type="radio" name="type" value="check" checked><span>Do it</span></label>
           <label><input type="radio" name="type" value="count"><span>Count</span></label>
+          <label><input type="radio" name="type" value="checklist"><span>Checklist</span></label>
           <label><input type="radio" name="type" value="avoid"><span>Avoid</span></label>
         </div>
         <p class="hint" id="type-hint"></p>
@@ -135,6 +136,38 @@
         </div>
         <p class="hint" id="days-hint"></p>
       </fieldset>
+
+      <fieldset class="field checklist-only">
+        <legend>Checklist items</legend>
+        <label class="check small"><input type="checkbox" id="checklist-perday"><span>Different list for each day</span></label>
+        <div class="day-tabs" id="checklist-tabs" role="tablist"></div>
+        <ul class="item-editor" id="checklist-items"></ul>
+        <div class="item-add">
+          <input id="checklist-new" maxlength="80" placeholder="Add an item, e.g. Bench press" autocomplete="off" enterkeyhint="done">
+          <button type="button" class="btn" id="checklist-add">Add</button>
+        </div>
+        <div class="day-presets" id="checklist-copy"></div>
+        <p class="hint" id="checklist-hint"></p>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Time of day</legend>
+        <div class="segmented small">
+          <label><input type="radio" name="timeOfDay" value="anytime" checked><span>Anytime</span></label>
+          <label><input type="radio" name="timeOfDay" value="morning"><span>Morning</span></label>
+          <label><input type="radio" name="timeOfDay" value="afternoon"><span>Afternoon</span></label>
+          <label><input type="radio" name="timeOfDay" value="evening"><span>Evening</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="reminder-input"><span>Reminder (optional)</span></label>
+        <div class="row">
+          <input name="reminder" id="reminder-input" type="time" class="grow">
+          <button type="button" class="btn ghost" id="clear-reminder">Clear</button>
+        </div>
+        <span class="hint" id="reminder-hint">Sends a notification on scheduled days if not done yet. Turn on notifications in Settings.</span>
+      </div>
 
       <fieldset class="field">
         <legend>Color</legend>

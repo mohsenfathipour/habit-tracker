@@ -6,7 +6,9 @@
 
 A plain HTML, CSS and JS habit tracker with no framework and no build step. A Cloudflare Worker serves it, and it can sync to D1.
 
-- **Habit types:** daily yes/no, count toward a daily goal (water, pages…), and habits to avoid (each day counts as clean unless you log a slip).
+- **Habit types:** daily yes/no, count toward a daily goal (water, pages…), checklists (e.g. a gym routine, with a different list per weekday), and habits to avoid (each day counts as clean unless you log a slip).
+- **Schedules:** each habit can repeat on chosen weekdays and belong to a time of day (morning, afternoon, evening). The Today screen groups habits by time of day.
+- **Reminders:** an optional time per habit. A Cloudflare scheduled job sends a Web Push notification on scheduled days if the habit isn't done yet.
 - **Stats:** current and best streak, 30-day and all-time completion rate, and a 6-month heatmap.
 - **Notes:** a note and a mood (1–5) for any habit on any day.
 - **Offline-first:** data is stored in IndexedDB, and a service worker caches the app shell. It can be installed to the home screen.
@@ -24,7 +26,9 @@ public/            static app (served by Workers Static Assets)
   dates.js         local-date helpers (YYYY-MM-DD keys)
   sw.js            service worker (bump VERSION on deploy)
   manifest.webmanifest, icons/
-src/worker.js      API: GET /api/ping, POST /api/push, GET /api/pull
+public/notify.js   Web Push subscribe / unsubscribe
+src/worker.js      API (/api/ping, /api/push, /api/pull, /api/notify/*) + per-minute reminder cron
+src/webpush.js     Web Push encryption (RFC 8291) + VAPID (RFC 8292) using WebCrypto
 migrations/        D1 schema
 scripts/make-icons.mjs  regenerates PNG icons (npm run icons)
 ```
@@ -45,6 +49,9 @@ npm run db:migrate:remote
 openssl rand -base64 32
 npx wrangler secret put SYNC_TOKEN
 
+# 3b. Reminders: create a VAPID key pair and store it as a secret
+node scripts/make-vapid.mjs | npx wrangler secret put VAPID_PRIVATE_JWK
+
 # 4. Deploy
 npm run deploy
 ```
@@ -52,6 +59,10 @@ npm run deploy
 Open the `*.workers.dev` URL. Go to **Settings**, paste the same token and press **Save**. Do the same on each of your devices.
 
 To update later, change the files, bump `VERSION` in `public/sw.js`, and run `npm run deploy`.
+
+Then turn on reminders in **Settings → Reminders** on each device that should get them. On iPhone and iPad, add the app to the Home Screen first and open it from there.
+
+Don't change `VAPID_PRIVATE_JWK` once it's set: every device would need to turn notifications off and on again.
 
 ## Local development
 
