@@ -403,8 +403,8 @@ function notesList(habit) {
 function renderSettings() {
   setTitle('Settings');
   const token = syncer.getToken();
-  const input = h('input', { type: 'password', value: token, placeholder: 'Paste your sync token', autocomplete: 'off', spellcheck: 'false' });
-  const msg = h('p', { class: 'hint', 'aria-live': 'polite' });
+  const input = h('input', { id: 'sync-token', type: 'password', value: token, placeholder: 'Paste your sync token', autocomplete: 'off', spellcheck: 'false' });
+  const msg = h('p', { class: 'hint', id: 'sync-msg', 'aria-live': 'polite' });
   const syncBtn = h('button', { class: 'btn', disabled: !token, onclick: () => syncer.sync() }, 'Sync now');
 
   const save = async () => {
@@ -436,6 +436,7 @@ function renderSettings() {
   const archived = store.activeHabits({ includeArchived: true }).filter((x) => x.archived);
 
   view.append(...[
+    appearanceCard(),
     h('section', { class: 'card' },
       h('h2', {}, 'Cloud sync'),
       h('p', { class: 'muted' }, 'Your data is always saved on this device. Add the sync token to back it up and share it with your other devices.'),
@@ -444,7 +445,7 @@ function renderSettings() {
         h('button', { class: 'btn ghost', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; } }, 'Show'),
         h('span', { class: 'spacer' }),
         syncBtn,
-        h('button', { class: 'btn primary', onclick: save }, 'Save'),
+        h('button', { class: 'btn primary', id: 'sync-save', onclick: save }, 'Save'),
       ),
       msg,
       h('p', { class: 'hint', id: 'sync-detail' }, syncDetail()),
@@ -515,6 +516,41 @@ function notificationsCard() {
   }
   refresh();
   return card;
+}
+
+// ---------- Theme ----------
+const THEME_KEY = 'habit-theme';
+const THEME_COLORS = { light: '#f6f6f9', dark: '#111118' };
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
+  else delete root.dataset.theme;
+  // Browser/status bar colour: forced theme overrides the light/dark media pair.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    const media = m.getAttribute('media') || '';
+    const own = media.includes('dark') ? 'dark' : 'light';
+    m.setAttribute('content', THEME_COLORS[theme === 'light' || theme === 'dark' ? theme : own]);
+  });
+}
+
+function setTheme(theme) {
+  if (theme === 'light' || theme === 'dark') localStorage.setItem(THEME_KEY, theme);
+  else localStorage.removeItem(THEME_KEY);
+  applyTheme(theme);
+}
+
+function appearanceCard() {
+  const current = localStorage.getItem(THEME_KEY) || 'system';
+  const options = [['system', 'System'], ['light', '☀️ Light'], ['dark', '🌙 Dark']];
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Appearance'),
+    h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Theme' }, options.map(([value, label]) =>
+      h('label', {},
+        h('input', { type: 'radio', name: 'theme', value, checked: value === current, onchange: () => setTheme(value) }),
+        h('span', {}, label)))),
+    h('p', { class: 'hint' }, 'System follows your device\'s light/dark setting.'),
+  );
 }
 
 function syncDetail() {
@@ -772,6 +808,7 @@ document.querySelectorAll('dialog').forEach((d) => {
 
 // ---------- Boot ----------
 async function boot() {
+  applyTheme(localStorage.getItem(THEME_KEY));
   buildSwatches();
   buildDaypicker();
   await store.load();
