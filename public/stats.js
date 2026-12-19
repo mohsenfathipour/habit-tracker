@@ -1,0 +1,64 @@
+import { getEntry, entriesFor } from './store.js';
+import { todayKey, addDays } from './dates.js';
+
+// A day "counts" when: check -> done; count -> value >= target; avoid -> no slip logged.
+export function isDone(habit, entry) {
+  if (habit.type === 'avoid') return !(entry && entry.value > 0);
+  if (habit.type === 'count') return !!entry && entry.value >= (habit.target || 1);
+  return !!entry && entry.value > 0;
+}
+
+// 0..1 intensity for heatmaps.
+export function level(habit, entry) {
+  if (habit.type === 'count') {
+    const v = entry ? entry.value : 0;
+    return Math.max(0, Math.min(1, v / (habit.target || 1)));
+  }
+  return isDone(habit, entry) ? 1 : 0;
+}
+
+// First day stats are measured from.
+export function startOf(habit) {
+  let start = habit.startDate || todayKey();
+  if (habit.type !== 'avoid') {
+    for (const e of entriesFor(habit.id)) {
+      if (e.value > 0 && e.date < start) start = e.date;
+    }
+  }
+  return start;
+}
+
+export function computeStats(habit) {
+  const today = todayKey();
+  const start = startOf(habit);
+  const windowStart = addDays(today, -29);
+
+  let run = 0, best = 0, runBeforeToday = 0;
+  let total = 0, done = 0, win = 0, winDone = 0;
+
+  for (let k = start; k <= today; k = addDays(k, 1)) {
+    const ok = isDone(habit, getEntry(habit.id, k));
+    if (k === today) runBeforeToday = run;
+    if (ok) { run++; if (run > best) best = run; } else { run = 0; }
+
+    // Today only counts toward rates once it's done (it's still in progress).
+    const countDay = k !== today || ok || habit.type === 'avoid';
+    if (countDay) {
+      total++; if (ok) done++;
+      if (k >= windowStart) { win++; if (ok) winDone++; }
+    }
+  }
+
+  const todayOk = start <= today && isDone(habit, getEntry(habit.id, today));
+  // For build habits an unfinished today doesn't break the streak yet.
+  const current = todayOk ? run : (habit.type === 'avoid' ? 0 : runBeforeToday);
+
+  return {
+    current,
+    best,
+    rate30: win ? winDone / win : 0,
+    rateAll: total ? done / total : 0,
+    totalDone: done,
+    start,
+  };
+}

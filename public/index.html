@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Habits – Free Offline Habit Tracker with Streaks &amp; Stats</title>
+  <meta name="description" content="Build good habits and break bad ones. A free, private, offline-first habit tracker with daily check-ins, count goals, streaks, heatmaps, notes and sync across devices.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="__ORIGIN__/">
+
+  <!-- Open Graph / social previews -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Habits">
+  <meta property="og:title" content="Habits – Free Offline Habit Tracker">
+  <meta property="og:description" content="Daily check-ins, count goals and habits to avoid, with streaks, heatmaps and notes. Works offline and installs like an app.">
+  <meta property="og:url" content="__ORIGIN__/">
+  <meta property="og:image" content="__ORIGIN__/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Habits – offline habit tracker with streaks and stats">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Habits – Free Offline Habit Tracker">
+  <meta name="twitter:description" content="Daily check-ins, count goals and habits to avoid, with streaks, heatmaps and notes. Works offline.">
+  <meta name="twitter:image" content="__ORIGIN__/og-image.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Habits",
+    "url": "__ORIGIN__/",
+    "description": "A free, offline-first habit tracker with daily check-ins, count goals, habits to avoid, streaks, heatmaps, notes and cross-device sync.",
+    "applicationCategory": "LifestyleApplication",
+    "operatingSystem": "Any (web browser, installable PWA)",
+    "browserRequirements": "Requires JavaScript",
+    "image": "__ORIGIN__/og-image.png",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "featureList": ["Daily yes/no habits", "Count and quantity goals", "Habits to avoid", "Streaks and completion rates", "Calendar heatmap", "Notes and mood per day", "Offline support", "Cross-device sync"]
+  }
+  </script>
+
+  <meta name="theme-color" content="#f6f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111118" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Habits">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Habits</h1>
+    <button id="sync-indicator" class="sync" type="button" aria-label="Sync status" title="Sync status">
+      <span class="sync-dot"></span><span class="sync-label"></span>
+    </button>
+  </header>
+
+  <main id="view" tabindex="-1">
+    <noscript>
+      <section class="card">
+        <h2>Habits – offline habit tracker</h2>
+        <p>Track daily habits, count goals and habits to avoid. See streaks, completion rates and a calendar heatmap, and add notes and mood to each day. Works offline and installs to your home screen.</p>
+        <p>Please enable JavaScript to use the app.</p>
+      </section>
+    </noscript>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/today" data-tab="today">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <span>Today</span>
+    </a>
+    <a href="#/stats" data-tab="stats">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>
+      <span>Stats</span>
+    </a>
+    <a href="#/settings" data-tab="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+      <span>Settings</span>
+    </a>
+  </nav>
+
+  <!-- Add / edit habit -->
+  <dialog id="habit-dialog">
+    <form id="habit-form" method="dialog">
+      <h2 id="habit-dialog-title">New habit</h2>
+
+      <div class="row">
+        <label class="field emoji-field">
+          <span>Icon</span>
+          <input name="emoji" maxlength="4" placeholder="✨" autocomplete="off">
+        </label>
+        <label class="field grow">
+          <span>Name</span>
+          <input name="name" required maxlength="60" placeholder="e.g. Read 20 pages" autocomplete="off">
+        </label>
+      </div>
+
+      <fieldset class="field">
+        <legend>Type</legend>
+        <div class="segmented">
+          <label><input type="radio" name="type" value="check" checked><span>Do it</span></label>
+          <label><input type="radio" name="type" value="count"><span>Count</span></label>
+          <label><input type="radio" name="type" value="avoid"><span>Avoid</span></label>
+        </div>
+        <p class="hint" id="type-hint"></p>
+      </fieldset>
+
+      <div class="row count-only">
+        <label class="field grow">
+          <span>Daily goal</span>
+          <input name="target" type="number" min="1" max="100000" step="any" value="8" inputmode="decimal">
+        </label>
+        <label class="field grow">
+          <span>Unit</span>
+          <input name="unit" maxlength="16" placeholder="glasses" autocomplete="off">
+        </label>
+        <label class="field step-field">
+          <span>Step</span>
+          <input name="step" type="number" min="0.01" step="any" value="1" inputmode="decimal">
+        </label>
+      </div>
+
+      <fieldset class="field">
+        <legend>Color</legend>
+        <div class="swatches" id="swatches"></div>
+      </fieldset>
+
+      <label class="field">
+        <span>Tracking since</span>
+        <input name="startDate" type="date" required>
+      </label>
+
+      <label class="check edit-only">
+        <input type="checkbox" name="archived">
+        <span>Archived (hidden from Today)</span>
+      </label>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn danger edit-only" id="delete-habit">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Note for a day -->
+  <dialog id="note-dialog">
+    <form id="note-form" method="dialog">
+      <h2 id="note-title">Note</h2>
+      <p class="muted" id="note-subtitle"></p>
+      <fieldset class="field">
+        <legend>Mood</legend>
+        <div class="moods">
+          <label><input type="radio" name="mood" value="1"><span title="Awful">😞</span></label>
+          <label><input type="radio" name="mood" value="2"><span title="Meh">😕</span></label>
+          <label><input type="radio" name="mood" value="3"><span title="Okay">😐</span></label>
+          <label><input type="radio" name="mood" value="4"><span title="Good">🙂</span></label>
+          <label><input type="radio" name="mood" value="5"><span title="Great">😄</span></label>
+        </div>
+      </fieldset>
+      <label class="field">
+        <span>Note</span>
+        <textarea name="note" rows="4" maxlength="2000" placeholder="How did it go?"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="clear-mood">Clear mood</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
