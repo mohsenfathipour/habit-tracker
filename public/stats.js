@@ -1,5 +1,9 @@
 import { getEntry, entriesFor } from './store.js';
-import { todayKey, addDays } from './dates.js';
+import { todayKey, addDays, weekday } from './dates.js';
+
+// habit.days: array of weekday numbers (0 = Sunday). Missing/empty/all 7 = every day.
+export const isEveryDay = (habit) => !Array.isArray(habit.days) || habit.days.length === 0 || habit.days.length === 7;
+export const isScheduled = (habit, k) => isEveryDay(habit) || habit.days.includes(weekday(k));
 
 // A day "counts" when: check -> done; count -> value >= target; avoid -> no slip logged.
 export function isDone(habit, entry) {
@@ -35,10 +39,13 @@ export function computeStats(habit) {
 
   let run = 0, best = 0, runBeforeToday = 0;
   let total = 0, done = 0, win = 0, winDone = 0;
+  let todayScheduled = false, todayOk = false;
 
   for (let k = start; k <= today; k = addDays(k, 1)) {
+    // Days off the schedule are skipped: they neither extend nor break a streak.
+    if (!isScheduled(habit, k)) continue;
     const ok = isDone(habit, getEntry(habit.id, k));
-    if (k === today) runBeforeToday = run;
+    if (k === today) { runBeforeToday = run; todayScheduled = true; todayOk = ok; }
     if (ok) { run++; if (run > best) best = run; } else { run = 0; }
 
     // Today only counts toward rates once it's done (it's still in progress).
@@ -49,9 +56,9 @@ export function computeStats(habit) {
     }
   }
 
-  const todayOk = start <= today && isDone(habit, getEntry(habit.id, today));
   // For build habits an unfinished today doesn't break the streak yet.
-  const current = todayOk ? run : (habit.type === 'avoid' ? 0 : runBeforeToday);
+  let current = run;
+  if (todayScheduled && !todayOk) current = habit.type === 'avoid' ? 0 : runBeforeToday;
 
   return {
     current,

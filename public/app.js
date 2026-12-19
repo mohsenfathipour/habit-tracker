@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as syncer from './sync.js';
-import { computeStats, isDone, level, startOf } from './stats.js';
+import { computeStats, isDone, level, startOf, isScheduled, isEveryDay } from './stats.js';
 import { todayKey, addDays, formatDay, formatShort, weekday } from './dates.js';
 
 const COLORS = ['#5b5bd6', '#0ea5e9', '#10b981', '#84cc16', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#64748b'];
@@ -10,6 +10,19 @@ const TYPE_HINTS = {
   count: 'Reach a daily number, like 8 glasses of water.',
   avoid: 'Every day counts as clean unless you log a slip.',
 };
+
+// Week shown Monday-first; values are JS weekday numbers (0 = Sunday).
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const dayName = (d, style = 'short') =>
+  new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday: style }); // 2023-01-01 was a Sunday
+
+function scheduleText(habit) {
+  if (isEveryDay(habit)) return 'Every day';
+  const set = [...habit.days].sort((a, b) => a - b).join(',');
+  if (set === '1,2,3,4,5') return 'Weekdays';
+  if (set === '0,6') return 'Weekends';
+  return WEEK.filter((d) => habit.days.includes(d)).map((d) => dayName(d)).join(', ');
+}
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -78,8 +91,10 @@ function renderToday() {
   );
   view.append(nav);
 
-  const list = store.activeHabits();
-  if (!list.length) {
+  const all = store.activeHabits();
+  const list = all.filter((hb) => isScheduled(hb, currentDay));
+  const off = all.filter((hb) => !isScheduled(hb, currentDay));
+  if (!all.length) {
     view.append(h('div', { class: 'empty' },
       h('div', { class: 'empty-art' }, '🌱'),
       h('h2', {}, 'Start a habit'),
@@ -89,15 +104,37 @@ function renderToday() {
     return;
   }
 
-  const doneCount = list.filter((hb) => isDone(hb, store.getEntry(hb.id, currentDay))).length;
-  view.append(h('div', { class: 'progress-summary' },
-    h('div', { class: 'bar' }, h('div', { style: `width:${(doneCount / list.length) * 100}%` })),
-    h('span', { class: 'muted' }, `${doneCount} of ${list.length} on track`),
-  ));
+  if (list.length) {
+    const doneCount = list.filter((hb) => isDone(hb, store.getEntry(hb.id, currentDay))).length;
+    view.append(h('div', { class: 'progress-summary' },
+      h('div', { class: 'bar' }, h('div', { style: `width:${(doneCount / list.length) * 100}%` })),
+      h('span', { class: 'muted' }, `${doneCount} of ${list.length} on track`),
+    ));
+    const ul = h('ul', { class: 'habit-list' });
+    for (const habit of list) ul.append(habitRow(habit));
+    view.append(ul);
+  } else {
+    view.append(h('div', { class: 'empty' },
+      h('div', { class: 'empty-art' }, '😌'),
+      h('h2', {}, 'Rest day'),
+      h('p', { class: 'muted' }, 'Nothing is scheduled for this day.'),
+    ));
+  }
 
-  const ul = h('ul', { class: 'habit-list' });
-  for (const habit of list) ul.append(habitRow(habit));
-  view.append(ul);
+  if (off.length) {
+    view.append(h('details', { class: 'day-off' },
+      h('summary', {}, `Not scheduled ${currentDay === today ? 'today' : 'this day'} · ${off.length}`),
+      h('ul', { class: 'habit-list' }, off.map((habit) => h('li', { class: 'habit', style: `--c:${habit.color}` },
+        h('a', { class: 'habit-main', href: `#/habit/${encodeURIComponent(habit.id)}` },
+          h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
+          h('span', { class: 'habit-text' },
+            h('span', { class: 'habit-name' }, habit.name),
+            h('span', { class: 'habit-sub' }, scheduleText(habit)),
+          ),
+        ),
+      ))),
+    ));
+  }
   view.append(h('button', { class: 'fab', 'aria-label': 'Add habit', onclick: () => openHabitDialog() }, '+'));
 }
 
@@ -213,6 +250,7 @@ function heatmap(habit, weeks) {
     let title = formatShort(k);
     if (k > today) cls += ' future';
     else if (k < start) cls += ' before';
+    else if (!isScheduled(habit, k)) { cls += ' off'; title += ' · not scheduled'; }
     else {
       const e = store.getEntry(habit.id, k);
       if (habit.type === 'avoid') {
@@ -241,7 +279,7 @@ function renderHabit(id) {
   }
   setTitle(habit.name);
   const s = computeStats(habit);
-  const typeLabel = { check: 'Daily habit', count: `Goal: ${fmtNum(habit.target)} ${habit.unit || ''} a day`, avoid: 'Habit to avoid' }[habit.type];
+  const typeLabel = { check: isEveryDay(habit) ? 'Daily habit' : 'Habit', count: `Goal: ${fmtNum(habit.target)} ${habit.unit || ''} a day`, avoid: 'Habit to avoid' }[habit.type];
 
   view.append(h('section', { class: 'detail', style: `--c:${habit.color}` },
     h('div', { class: 'detail-head' },
@@ -249,7 +287,7 @@ function renderHabit(id) {
       h('span', { class: 'habit-icon' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
       h('div', { class: 'grow' },
         h('div', { class: 'habit-name big' }, habit.name),
-        h('div', { class: 'muted' }, `${typeLabel.trim()} · since ${formatShort(s.start)}${habit.archived ? ' · archived' : ''}`),
+        h('div', { class: 'muted' }, `${typeLabel.trim()} · ${scheduleText(habit)} · since ${formatShort(s.start)}${habit.archived ? ' · archived' : ''}`),
       ),
       h('button', { class: 'btn ghost', onclick: () => openHabitDialog(habit) }, 'Edit'),
     ),
@@ -378,6 +416,24 @@ function buildSwatches() {
     h('input', { type: 'radio', name: 'color', value: c, 'aria-label': c }), h('span'))));
 }
 
+function buildDaypicker() {
+  $('#daypicker').replaceChildren(...WEEK.map((d) => h('label', { title: dayName(d, 'long') },
+    h('input', { type: 'checkbox', name: 'days', value: String(d), 'aria-label': dayName(d, 'long') }),
+    h('span', {}, dayName(d)))));
+}
+
+const checkedDays = () => [...habitForm.querySelectorAll('input[name=days]:checked')].map((i) => Number(i.value));
+
+function setDays(days) {
+  habitForm.querySelectorAll('input[name=days]').forEach((i) => { i.checked = days.includes(Number(i.value)); });
+  syncDaysHint();
+}
+
+function syncDaysHint() {
+  const days = checkedDays();
+  $('#days-hint').textContent = days.length ? scheduleText({ days }) : 'Pick at least one day.';
+}
+
 function syncTypeFields() {
   const type = habitForm.elements.type.value;
   habitForm.classList.toggle('is-count', type === 'count');
@@ -402,12 +458,19 @@ function openHabitDialog(habit = null) {
   f.archived.checked = !!habit?.archived;
   const color = habit?.color || COLORS[store.activeHabits({ includeArchived: true }).length % COLORS.length];
   f.color.value = color;
+  setDays(isEveryDay(habit || {}) ? WEEK : habit.days);
   syncTypeFields();
   habitDialog.showModal();
   if (!habit) f.name.focus();
 }
 
-habitForm.addEventListener('change', (e) => { if (e.target.name === 'type') syncTypeFields(); });
+habitForm.addEventListener('change', (e) => {
+  if (e.target.name === 'type') syncTypeFields();
+  if (e.target.name === 'days') syncDaysHint();
+});
+habitForm.querySelectorAll('[data-days]').forEach((btn) => {
+  btn.addEventListener('click', () => setDays(btn.dataset.days.split(',').map(Number)));
+});
 
 habitForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -415,6 +478,12 @@ habitForm.addEventListener('submit', async (e) => {
   const name = f.name.value.trim();
   if (!name) return;
   const type = f.type.value;
+  const days = checkedDays().sort((a, b) => a - b);
+  if (!days.length) {
+    syncDaysHint();
+    habitForm.querySelector('input[name=days]').focus();
+    return;
+  }
   const data = {
     id: editingId || store.uid(),
     name,
@@ -423,6 +492,7 @@ habitForm.addEventListener('submit', async (e) => {
     target: type === 'count' ? Math.max(0.01, Number(f.target.value) || 1) : null,
     unit: type === 'count' ? f.unit.value.trim() : '',
     step: type === 'count' ? Math.max(0.01, Number(f.step.value) || 1) : null,
+    days: days.length === 7 ? null : days,
     color: f.color.value || COLORS[0],
     startDate: f.startDate.value || todayKey(),
     archived: editingId ? f.archived.checked : false,
@@ -481,6 +551,7 @@ document.querySelectorAll('dialog').forEach((d) => {
 // ---------- Boot ----------
 async function boot() {
   buildSwatches();
+  buildDaypicker();
   await store.load();
   route();
   window.addEventListener('hashchange', () => { view.focus({ preventScroll: true }); window.scrollTo(0, 0); route(); });
