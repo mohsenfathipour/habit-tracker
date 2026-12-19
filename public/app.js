@@ -194,18 +194,22 @@ function habitRow(habit) {
     const open = expanded.has(key) ? expanded.get(key) : !done;
     if (open) {
       row.classList.add('expanded');
-      row.append(h('ul', { class: 'item-list' }, items.map((item) => h('li', {},
-        h('label', { class: ticked[item.id] ? 'ticked' : '', dir: 'auto' },
-          h('input', {
-            type: 'checkbox', checked: !!ticked[item.id],
-            onchange: () => toggleItem(habit, currentDay, item.id),
-          }),
-          h('span', { class: 'item-text' },
-            h('span', { class: 'item-title' }, item.text),
-            item.desc ? h('span', { class: 'item-desc' }, item.desc) : null,
+      row.append(h('ul', { class: 'item-list' }, items.map((item) => {
+        const lines = descLines(item.desc);
+        return h('li', { class: ticked[item.id] ? 'ticked' : '', dir: 'auto' },
+          h('label', {},
+            h('input', {
+              type: 'checkbox', checked: !!ticked[item.id],
+              onchange: () => toggleItem(habit, currentDay, item.id),
+            }),
+            h('span', { class: 'item-text' },
+              h('span', { class: 'item-title' }, item.text),
+              lines.length === 1 ? h('span', { class: 'item-desc' }, lines[0]) : null,
+            ),
           ),
-        ),
-      ))));
+          lines.length > 1 ? itemSteps(`${habit.id}|${item.id}`, lines) : null,
+        );
+      })));
     }
     row.append(h('div', { class: 'row-progress', style: `width:${(tickedCount / items.length) * 100}%` }));
   }
@@ -215,6 +219,19 @@ function habitRow(habit) {
     row.append(h('div', { class: 'row-progress', style: `width:${ratio * 100}%` }));
   }
   return row;
+}
+
+// An item's description: one line = plain text; several lines = a collapsible list (one checkbox for all).
+const descLines = (desc) => String(desc || '').split('\n').map((s) => s.trim()).filter(Boolean);
+const openSteps = new Set(); // `${habitId}|${itemId}` lists the user has opened
+
+function itemSteps(key, lines) {
+  return h('details', {
+    class: 'item-steps', open: openSteps.has(key),
+    ontoggle: (e) => { if (e.target.open) openSteps.add(key); else openSteps.delete(key); },
+  },
+  h('summary', {}, h('span', { dir: 'ltr' }, `${lines.length} steps`)),
+  h('ul', {}, lines.map((l) => h('li', {}, l))));
 }
 
 async function toggleItem(habit, date, itemId) {
@@ -377,7 +394,12 @@ function routine(habit) {
     h('h3', {}, 'Routine'),
     h('div', { class: 'routine' }, blocks.map(([label, items]) => h('div', { class: 'routine-day' },
       h('strong', {}, label),
-      items.length ? h('ol', { dir: 'auto' }, items.map((i) => h('li', {}, i.text, i.desc ? h('span', { class: 'item-desc' }, i.desc) : null))) : h('p', { class: 'muted' }, 'No items'),
+      items.length ? h('ol', { dir: 'auto' }, items.map((i) => {
+        const lines = descLines(i.desc);
+        return h('li', {}, i.text,
+          lines.length === 1 ? h('span', { class: 'item-desc' }, lines[0]) : null,
+          lines.length > 1 ? h('ul', { class: 'item-desc' }, lines.map((l) => h('li', {}, l))) : null);
+      })) : h('p', { class: 'muted' }, 'No items'),
     ))),
   );
 }
@@ -621,8 +643,10 @@ function renderChecklistEditor() {
     h('span', { class: 'item-num' }, `${idx + 1}.`),
     h('div', { class: 'item-fields' },
       h('input', { value: item.text, maxlength: '120', dir: 'auto', 'aria-label': `Item ${idx + 1} title`, oninput: (e) => { item.text = e.target.value; } }),
-      h('input', { class: 'desc', value: item.desc || '', maxlength: '300', dir: 'auto', placeholder: 'Description (optional)',
-        'aria-label': `Item ${idx + 1} description`, oninput: (e) => { item.desc = e.target.value; } }),
+      h('textarea', { class: 'desc', rows: String(Math.max(1, String(item.desc || '').split('\n').length)), maxlength: '1000', dir: 'auto',
+        placeholder: 'Description (optional). Several lines = a collapsible list',
+        'aria-label': `Item ${idx + 1} description`,
+        oninput: (e) => { item.desc = e.target.value; e.target.rows = Math.max(1, e.target.value.split('\n').length); } }, item.desc || ''),
     ),
     h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: idx === 0,
       onclick: () => { list.splice(idx - 1, 0, list.splice(idx, 1)[0]); renderChecklistEditor(); } }, '↑'),
@@ -646,20 +670,21 @@ function addChecklistItem() {
   const descInput = $('#checklist-new-desc');
   const text = input.value.trim();
   if (!text) { input.focus(); return; }
-  const desc = descInput.value.trim();
+  const desc = descLines(descInput.value).join('\n');
   (draft.lists[activeList] ||= []).push(desc ? { id: shortId(), text, desc } : { id: shortId(), text });
   input.value = '';
   descInput.value = '';
+  descInput.rows = 1;
   renderChecklistEditor();
   input.focus();
 }
 
 $('#checklist-add').addEventListener('click', addChecklistItem);
-for (const id of ['#checklist-new', '#checklist-new-desc']) {
-  $(id).addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addChecklistItem(); }
-  });
-}
+// Enter in the title adds the item; in the description it starts a new line (a list step).
+$('#checklist-new').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addChecklistItem(); }
+});
+$('#checklist-new-desc').addEventListener('input', (e) => { e.target.rows = Math.max(1, e.target.value.split('\n').length); });
 $('#checklist-perday').addEventListener('change', (e) => {
   if (e.target.checked) {
     // Start each day from the shared list so nothing is lost.
@@ -741,7 +766,7 @@ habitForm.addEventListener('submit', async (e) => {
   if (type === 'checklist') {
     const clean = (items) => (items || [])
       .map((i) => {
-        const desc = (i.desc || '').trim();
+        const desc = descLines(i.desc).join('\n');
         return desc ? { id: i.id, text: i.text.trim(), desc } : { id: i.id, text: i.text.trim() };
       })
       .filter((i) => i.text);
