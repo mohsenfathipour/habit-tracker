@@ -288,30 +288,122 @@ function control(habit, entry, done, beforeStart, items = [], tickedCount = 0) {
 }
 
 // ---------- Stats ----------
+// Status of one habit on one day, for the week strip and the overview.
+// 'done' | 'partial' | 'missed' | 'pending' (today, not done yet) | 'slip' | 'off' (not scheduled) | 'none' (before start / future)
+function dayStatus(habit, k, today = todayKey()) {
+  if (k > today || k < startOf(habit)) return 'none';
+  if (!isScheduled(habit, k)) return 'off';
+  const e = store.getEntry(habit.id, k);
+  if (habit.type === 'avoid') return e?.value > 0 ? 'slip' : (k === today ? 'pending' : 'done');
+  if (isDone(habit, e)) return 'done';
+  if (level(habit, e) > 0) return 'partial';
+  return k === today ? 'pending' : 'missed';
+}
+
 function renderStats() {
   setTitle('Stats');
-  const list = store.activeHabits();
-  if (!list.length) {
+  const today = todayKey();
+  const all = store.activeHabits();
+  if (!all.length) {
     view.append(h('div', { class: 'empty' }, h('div', { class: 'empty-art' }, '📊'), h('p', { class: 'muted' }, 'Add a habit to see stats here.')));
     return;
   }
-  const grid = h('div', { class: 'stat-cards' });
-  for (const habit of list) {
-    const s = computeStats(habit);
-    grid.append(h('a', { class: 'stat-card', href: `#/habit/${encodeURIComponent(habit.id)}`, style: `--c:${habit.color}` },
-      h('div', { class: 'stat-card-head' },
-        h('span', { class: 'habit-icon small' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
-        h('span', { class: 'habit-name', dir: 'auto' }, habit.name),
-      ),
-      h('div', { class: 'stat-row' },
-        statTile(s.current, habit.type === 'avoid' ? 'clean streak' : 'streak'),
-        statTile(s.best, 'best'),
-        statTile(pct(s.rate30), '30 days'),
-      ),
-      heatmap(habit, 20),
-    ));
+  const started = all.filter((hb) => !hb.startDate || hb.startDate <= today);
+  const upcoming = all.filter((hb) => hb.startDate && hb.startDate > today);
+  const stats = new Map(started.map((hb) => [hb.id, computeStats(hb)]));
+
+  view.append(statsOverview(started, stats, today));
+  view.append(h('h2', { class: 'section-title' }, 'Habits'));
+  view.append(h('div', { class: 'stat-cards' }, started.map((hb) => habitStatCard(hb, stats.get(hb.id), today))));
+  if (upcoming.length) {
+    view.append(h('h2', { class: 'section-title' }, 'Starting soon'));
+    view.append(h('div', { class: 'stat-cards' }, upcoming.map((hb) => h('a', {
+      class: 'stat-card upcoming', href: `#/habit/${encodeURIComponent(hb.id)}`, style: `--c:${hb.color}`,
+    }, statCardHead(hb, `Starts ${formatShort(hb.startDate)} · ${scheduleText(hb)}`)))));
   }
-  view.append(grid);
+}
+
+// Top card: today's progress, the last 7 days across all habits, and the best running streak.
+function statsOverview(habits, stats, today) {
+  // An avoid habit with no slip yet counts as on track today, like on the Today page.
+  const onTrack = (hb, k) => { const st = dayStatus(hb, k, today); return st === 'done' || (hb.type === 'avoid' && st === 'pending'); };
+  const scheduledToday = habits.filter((hb) => !['off', 'none'].includes(dayStatus(hb, today, today)));
+  const doneToday = scheduledToday.filter((hb) => onTrack(hb, today)).length;
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const k = addDays(today, -i);
+    let due = 0, done = 0;
+    for (const hb of habits) {
+      if (['off', 'none'].includes(dayStatus(hb, k, today))) continue;
+      due++;
+      if (onTrack(hb, k)) done++;
+    }
+    days.push({ k, due, done, rate: due ? done / due : null });
+  }
+  // Today only counts what's already done (the day isn't over).
+  const weekDue = days.slice(0, 6).reduce((a, d) => a + d.due, 0) + days[6].done;
+  const weekDone = days.reduce((a, d) => a + d.done, 0);
+  const weekRate = weekDue ? weekDone / weekDue : 0;
+
+  let top = null;
+  for (const hb of habits) { const s = stats.get(hb.id); if (s.current > 0 && (!top || s.current > top.s.current)) top = { hb, s }; }
+
+  const ringP = scheduledToday.length ? doneToday / scheduledToday.length : 0;
+  return h('section', { class: 'card overview', 'aria-label': 'Overview' },
+    h('div', { class: 'overview-top' },
+      h('div', { class: 'overview-ring', style: `--p:${ringP}`, role: 'img', 'aria-label': `${doneToday} of ${scheduledToday.length} done today` },
+        h('strong', {}, `${doneToday}/${scheduledToday.length}`)),
+      h('div', { class: 'overview-facts' },
+        h('div', {}, h('span', { class: 'fact-label' }, 'Today'),
+          h('span', { class: 'fact-value' }, !scheduledToday.length ? 'Nothing due' : doneToday === scheduledToday.length ? 'All done 🎉' : `${scheduledToday.length - doneToday} to go`)),
+        h('div', {}, h('span', { class: 'fact-label' }, 'Last 7 days'), h('span', { class: 'fact-value' }, weekDue ? pct(weekRate) : '–')),
+        h('div', {}, h('span', { class: 'fact-label' }, 'Top streak'),
+          top ? h('span', { class: 'fact-value' }, `🔥 ${top.s.current} `, h('span', { class: 'fact-sub', dir: 'auto' }, top.hb.name)) : h('span', { class: 'fact-value' }, '–')),
+      ),
+    ),
+    h('div', { class: 'week-bars', role: 'img', 'aria-label': 'Daily completion, last 7 days' }, days.map((d) => h('div', {
+      class: `bar-col${d.k === today ? ' today' : ''}`, title: `${formatShort(d.k)} · ${d.due ? `${d.done}/${d.due}` : 'nothing due'}`,
+    },
+    h('span', { class: 'bar-val' }, d.rate == null ? '' : pct(d.rate)),
+    h('div', { class: 'bar-track' }, h('div', { class: 'bar-fill', style: `height:${d.rate == null ? 0 : Math.max(4, d.rate * 100)}%` })),
+    h('span', { class: 'bar-day' }, dayName(weekday(d.k), 'narrow'))))),
+  );
+}
+
+function statCardHead(habit, meta, aside = null) {
+  return h('div', { class: 'stat-card-head' },
+    h('span', { class: 'habit-icon small' }, habit.emoji || habit.name.slice(0, 1).toUpperCase()),
+    h('div', { class: 'stat-card-title' },
+      h('span', { class: 'habit-name', dir: 'auto' }, habit.name),
+      h('span', { class: 'stat-card-meta' }, meta)),
+    aside);
+}
+
+const STATUS_LABEL = { done: 'done', partial: 'partly done', missed: 'missed', pending: 'not yet', slip: 'slipped', off: 'rest day', none: '' };
+
+function habitStatCard(habit, s, today) {
+  const avoid = habit.type === 'avoid';
+  const strip = [];
+  for (let i = 6; i >= 0; i--) {
+    const k = addDays(today, -i);
+    const st = dayStatus(habit, k, today);
+    const e = st === 'partial' ? store.getEntry(habit.id, k) : null;
+    strip.push(h('div', { class: `day ${st}${k === today ? ' is-today' : ''}`, title: `${formatShort(k)}${STATUS_LABEL[st] ? ` · ${STATUS_LABEL[st]}` : ''}` },
+      h('span', { class: 'dot', style: e ? `--p:${level(habit, e)}` : null }, st === 'done' ? '✓' : st === 'slip' ? '✕' : ''),
+      h('span', { class: 'day-letter' }, dayName(weekday(k), 'narrow'))));
+  }
+  return h('a', { class: 'stat-card', href: `#/habit/${encodeURIComponent(habit.id)}`, style: `--c:${habit.color}` },
+    statCardHead(habit, scheduleText(habit),
+      h('div', { class: `streak${s.current ? ' on' : ''}` },
+        h('strong', {}, s.current ? `${avoid ? '🛡️' : '🔥'} ${s.current}` : '0'),
+        h('span', {}, avoid ? (s.current === 1 ? 'day clean' : 'days clean') : 'streak'))),
+    h('div', { class: 'week-strip', role: 'img', 'aria-label': 'Last 7 days' }, strip),
+    h('div', { class: 'stat-foot' },
+      h('div', { class: 'rate-bar', role: 'img', 'aria-label': `Last 30 days ${pct(s.rate30)}` }, h('div', { style: `width:${Math.round(s.rate30 * 100)}%` })),
+      h('span', { class: 'rate-text' }, h('strong', {}, pct(s.rate30)), ' · 30 days'),
+      h('span', { class: 'best-text' }, `Best ${s.best}`)),
+  );
 }
 
 const statTile = (value, label) => h('div', { class: 'stat' }, h('strong', {}, String(value)), h('span', {}, label));
